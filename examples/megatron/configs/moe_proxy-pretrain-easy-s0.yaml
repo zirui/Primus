@@ -13,7 +13,7 @@ modules:
     overrides:
       # log
       disable_wandb: false
-      wandb_project: "ssi-moe-proxy"
+      wandb_project: "moe-proxy"
       wandb_exp_name: "moe-proxy-easy-s0"
       stderr_sink_level: DEBUG
 
