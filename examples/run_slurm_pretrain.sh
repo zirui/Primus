@@ -64,9 +64,19 @@ srun -N "${NNODES}" \
           export GLOO_SOCKET_IFNAME=\${GLOO_SOCKET_IFNAME}
           export NCCL_SOCKET_IFNAME=\${NCCL_SOCKET_IFNAME}
           export REBUILD_BNXT=\${REBUILD_BNXT}
+          export REBUILD_PRIMUS_TURBO=\${REBUILD_PRIMUS_TURBO}
+          export WANDB_API_KEY=\${WANDB_API_KEY}
           export MEGATRON_PATH=\${MEGATRON_PATH}
           export TORCHTITAN_PATH=\${TORCHTITAN_PATH}
           export BACKEND_PATH=\${BACKEND_PATH}
           export PATH_TO_BNXT_TAR_PACKAGE=\${PATH_TO_BNXT_TAR_PACKAGE}
+          export RCCL_HOME_DIR=\${RCCL_HOME_DIR}
+          export ANP_HOME_DIR=\${ANP_HOME_DIR}
+          export USING_AINIC=\${USING_AINIC}
+          export USE_ROCM_AITER_ROPE_BACKEND=\${USE_ROCM_AITER_ROPE_BACKEND}
+          export PRIMUS_TEAM=\${PRIMUS_TEAM}
+          export PRIMUS_USER=\${PRIMUS_USER}
+          export PRIMUS_EXP_NAME=\${PRIMUS_EXP_NAME}
+          export DUMP_PP_DIR=\${DUMP_PP_DIR}
           bash ${SCRIPT_DIR}/run_local_pretrain.sh \"\$@\" 2>&1 | tee ${LOG_FILE}
      " bash "$@"

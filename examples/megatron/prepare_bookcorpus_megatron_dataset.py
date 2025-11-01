@@ -18,7 +18,7 @@ def prepare_bookcorpus_dataset(out_dir: Path):
     nltk.download("punkt")
 
     print(f"[Info] Loading bookcorpus dataset from Hugging Face...")
-    dataset = load_dataset("bookcorpus", split="train", trust_remote_code=True)
+    dataset = load_dataset("bookcorpusopen", split="train", trust_remote_code=True)
 
     output_file = out_dir / "bookcorpus_megatron.json"
     print(f"[Info] Saving dataset to {output_file} ...")

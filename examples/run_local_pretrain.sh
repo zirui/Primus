@@ -43,7 +43,9 @@ DOCKER_IMAGE=${DOCKER_IMAGE:-"docker.io/rocm/megatron-lm:v25.8_py310"}
 
 # Project root
 PRIMUS_PATH=$(realpath "$(dirname "$0")/..")
-
+# Primus build directory
+PRIMUS_BUILD_DIR=${PRIMUS_BUILD_DIR:-"/tmp/primus/build"} # by
+mkdir -p $PRIMUS_BUILD_DIR
 # Dataset directory
 # DATA_PATH=${DATA_PATH:-"${PRIMUS_PATH}/data"}
 DATA_PATH=${DATA_PATH:-"$(pwd)/data"}
@@ -77,8 +79,30 @@ HOSTNAME=$(hostname)
 ARGS=("$@")
 
 VOLUME_ARGS=(-v "$PRIMUS_PATH":"$PRIMUS_PATH" -v "$DATA_PATH":"$DATA_PATH")
+# using bnxt
 if [[ -f "$PATH_TO_BNXT_TAR_PACKAGE" ]]; then
-    VOLUME_ARGS+=(-v "$PATH_TO_BNXT_TAR_PACKAGE":"$PATH_TO_BNXT_TAR_PACKAGE")
+    VOLUME_ARGS+=(
+        -v "$PATH_TO_BNXT_TAR_PACKAGE":"$PATH_TO_BNXT_TAR_PACKAGE"
+    )
+fi
+# using ainic
+if [ "$USING_AINIC" == "1" ]; then
+
+    VOLUME_ARGS=(
+        -v "$PRIMUS_PATH":"$PRIMUS_PATH" 
+        -v "$DATA_PATH":"$DATA_PATH"
+        -v "$RCCL_HOME_DIR":"$RCCL_HOME_DIR"
+        -v "$ANP_HOME_DIR":"$ANP_HOME_DIR"
+        -v /etc/libibverbs.d/:/etc/libibverbs.d
+        -v /usr/lib/x86_64-linux-gnu/:/usr/lib/x86_64-linux-gnu/
+        -v $PRIMUS_BUILD_DIR/:$PRIMUS_BUILD_DIR/
+    )
+else
+    VOLUME_ARGS+=(
+        -v "$PRIMUS_PATH":"$PRIMUS_PATH" 
+        -v "$DATA_PATH":"$DATA_PATH"
+        -v $PRIMUS_BUILD_DIR/:$PRIMUS_BUILD_DIR/
+    )
 fi
 
 export CLEAN_DOCKER_CONTAINER=${CLEAN_DOCKER_CONTAINER:-0}
@@ -123,12 +147,24 @@ docker_podman_proxy run --rm \
     --env GPU_MAX_HW_QUEUES \
     --env GLOO_SOCKET_IFNAME \
     --env NCCL_SOCKET_IFNAME \
+    --env USING_AINIC \
+    --env RCCL_HOME_DIR="$RCCL_HOME_DIR" \
+    --env ANP_HOME_DIR="$ANP_HOME_DIR" \
+    --env AINIC_LIB="$AINIC_LIB" \
+    --env PRIMUS_BUILD_DIR="$PRIMUS_BUILD_DIR" \
     --env REBUILD_BNXT \
+    --env REBUILD_PRIMUS_TURBO \
     --env PATH_TO_BNXT_TAR_PACKAGE \
     --env MEGATRON_PATH \
     --env TORCHTITAN_PATH \
     --env BACKEND_PATH \
     --env HF_TOKEN \
+    --env WANDB_API_KEY \
+    --env USE_ROCM_AITER_ROPE_BACKEND \
+    --env PRIMUS_TEAM \
+    --env PRIMUS_USER \
+    --env PRIMUS_EXP_NAME \
+    --env DUMP_PP_DIR \
     "${ENV_ARGS[@]}" \
     --ipc=host --network=host \
     --device=/dev/kfd --device=/dev/dri \

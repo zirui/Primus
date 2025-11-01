@@ -95,22 +95,28 @@ if [ ! -f "${EXP}" ]; then
     exit 1
 fi
 
-# TMP_BUILD_DIR="${PRIMUS_PATH}/build/${HOSTNAME}"
-# mkdir -p "$TMP_BUILD_DIR"
-# # Collect environment info for cache tagging
-# OS_VER=$(grep ^PRETTY_NAME /etc/os-release | cut -d= -f2 | tr -d '"' | tr ' ' '_' | tr -d '()')
-# PY_VER=$(python3 -c 'import platform; print(platform.python_version())')
-# ROCM_VER=$(/opt/rocm/bin/rocminfo | grep 'ROCm version' | head -1 | awk '{print $NF}' | tr -d '()')
-# if [[ -f /proc/driver/amdgpu/version ]]; then
-#     AMDGPU_VER=$(head -1 < /proc/driver/amdgpu/version | awk '{print $3}' | tr -d '()')
-# else
-#     AMDGPU_VER="unknown"
-# fi
-# KERNEL_VER=$(uname -r | tr '.' '_' | tr '-' '_')
+if [ "$USE_AITER_CACHE" == "1" ]; then
+    TMP_BUILD_DIR="$PRIMUS_BUILD_DIR/${HOSTNAME}"
+    mkdir -p "$TMP_BUILD_DIR"
+    # Collect environment info for cache tagging
+    OS_VER=$(grep ^PRETTY_NAME /etc/os-release | cut -d= -f2 | tr -d '"' | tr ' ' '_' | tr -d '()')
+    PY_VER=$(python3 -c 'import platform; print(platform.python_version())')
+    ROCM_VER=$(/opt/rocm/bin/rocminfo | grep 'ROCm version' | head -1 | awk '{print $NF}' | tr -d '()')
+    if [[ -f /proc/driver/amdgpu/version ]]; then
+        AMDGPU_VER=$(head -1 < /proc/driver/amdgpu/version | awk '{print $3}' | tr -d '()')
+    else
+        AMDGPU_VER="unknown"
+    fi
+    KERNEL_VER=$(uname -r | tr '.' '_' | tr '-' '_')
 
-# Note: Disable the AITer cache directory, as it may cause a core dump in RoPE fusion.
-# CACHE_TAG="${OS_VER}_py${PY_VER}_rocm${ROCM_VER}_amdgpu${AMDGPU_VER}_kernel${KERNEL_VER}_${HOSTNAME}"
-# export AITER_JIT_DIR="${TMP_BUILD_DIR}/${CACHE_TAG}_aiter_cache"
+    # Note: Disable the AITer cache directory, as it may cause a core dump in RoPE fusion.
+    CACHE_TAG="${OS_VER}_py${PY_VER}_rocm${ROCM_VER}_amdgpu${AMDGPU_VER}_kernel${KERNEL_VER}_${HOSTNAME}"
+    export AITER_JIT_DIR="${TMP_BUILD_DIR}/${CACHE_TAG}_aiter_cache"
+    echo "AITER_JIT_DIR: $AITER_JIT_DIR"
+else
+    # AITER_JIT_DIR=""
+    echo "not using aiter cache"
+fi
 
 
 TRAIN_LOG=${TRAIN_LOG:-"output/log_torchrun_pretrain_$(basename "$EXP" .yaml).txt"}
@@ -137,7 +143,12 @@ export NCCL_DEBUG=
 export NCCL_CHECKS_DISABLE=1
 
 # Set InfiniBand GID index for NCCL communication
-export NCCL_IB_GID_INDEX=3
+if [ "$USING_AINIC" == "1" ]; then
+    unset NCCL_IB_GID_INDEX
+    export NCCL_IB_ROCE_VERSION_NUM=2
+else
+    export NCCL_IB_GID_INDEX=3
+fi
 
 # Disable cross NIC communication for NCCL
 export NCCL_CROSS_NIC=0
@@ -215,6 +226,7 @@ export TORCH_NCCL_HIGH_PRIORITY=1
 # Default: disable PXN for NCCL
 export NCCL_PXN_DISABLE=${NCCL_PXN_DISABLE:-1}
 export NCCL_P2P_NET_CHUNKSIZE=${NCCL_P2P_NET_CHUNKSIZE:-524288}
+unset NCCL_P2P_NET_MAX_CHUNKSIZE
 
 # optimize nvte fp8 cast transpose
 export NVTE_USE_CAST_TRANSPOSE_TRITON=1
@@ -238,6 +250,7 @@ LOG_INFO_RANK0 "TORCH_NCCL_HIGH_PRIORITY: $TORCH_NCCL_HIGH_PRIORITY"
 LOG_INFO_RANK0 "NCCL_PXN_DISABLE: $NCCL_PXN_DISABLE"
 LOG_INFO_RANK0 "NCCL_P2P_NET_CHUNKSIZE: $NCCL_P2P_NET_CHUNKSIZE"
 LOG_INFO_RANK0 "NVTE_CK_USES_BWD_V3: $NVTE_CK_USES_BWD_V3"
+LOG_INFO_RANK0 "USE_ROCM_AITER_ROPE_BACKEND: $USE_ROCM_AITER_ROPE_BACKEND"
 LOG_INFO_RANK0 "NVTE_USE_CAST_TRANSPOSE_TRITON: $NVTE_USE_CAST_TRANSPOSE_TRITON"
 LOG_INFO_RANK0 "NVTE_USE_OPTIMIZED_HIPIFIED_CAST_TRANSPOSE: $NVTE_USE_OPTIMIZED_HIPIFIED_CAST_TRANSPOSE"
 if [[ "$PATCH_TE_FLASH_ATTN" == "1" ]]; then
@@ -268,7 +281,24 @@ else
   LOG_INFO "Skip bnxt rebuild. REBUILD_BNXT=$REBUILD_BNXT, PATH_TO_BNXT_TAR_PACKAGE=$PATH_TO_BNXT_TAR_PACKAGE"
 fi
 
-
+export REBUILD_PRIMUS_TURBO=${REBUILD_PRIMUS_TURBO:-0}
+# install primus turbo from source
+if [ "$REBUILD_PRIMUS_TURBO" == "1" ]; then
+    LOG_INFO "Rebuilding Primus Turbo from source..."
+    mkdir -p "/workspace/turbo"
+    cd "/workspace/turbo"
+    git clone https://github.com/AMD-AGI/Primus-Turbo.git --recursive
+    cd Primus-Turbo
+    git checkout dev/xiaobo_tmp_1014_attn
+    pip3 install -r requirements.txt
+    pip3 install --no-build-isolation .
+    # Set GPU_ARCHS to compile Turbo for multiple AMD GPU architectures.
+    GPU_ARCHS="gfx942;gfx950" pip3 install --no-build-isolation .
+    cd "${PRIMUS_PATH}"
+    LOG_INFO "Rebuilding Primus Turbo from source done."
+else
+    LOG_INFO "Skip Primus Turbo rebuild. REBUILD_PRIMUS_TURBO=$REBUILD_PRIMUS_TURBO"
+fi
 
 # -------------------- HipBLASLt Tuning --------------------
 handle_hipblaslt_tuning() {
@@ -400,6 +430,28 @@ if [[ -f "$PRIMUS_PATCH_ARGS_FILE" ]]; then
 else
     LOG_INFO_RANK0 "No patch args file found at $PRIMUS_PATCH_ARGS_FILE, skipping patch args."
 fi
+
+if [ "$USING_AINIC" == "1" ]; then
+    # Setup Pollara specific args
+    LOG_INFO_RANK0 "Using AINIC"
+    LOG_INFO_RANK0 "RCCL_HOME_DIR: $RCCL_HOME_DIR"
+    LOG_INFO_RANK0 "ANP_HOME_DIR: $ANP_HOME_DIR"
+    export NCCL_MAX_P2P_CHANNELS=56
+    export NCCL_IB_TC=104
+    export NCCL_IB_FIFO_TC=192
+    export NET_OPTIONAL_RECV_COMPLETION=1
+    export NCCL_IB_USE_INLINE=1
+    export RCCL_GDR_FLUSH_GPU_MEM_NO_RELAXED_ORDERING=0
+    export NCCL_GDR_FLUSH_DISABLE=1
+    export NCCL_DMABUF_ENABLE=0
+    export NCCL_IGNORE_CPU_AFFINITY=1
+    export NCCL_IB_QPS_PER_CONNECTION=1
+    export LD_LIBRARY_PATH=${RCCL_HOME_DIR}/build/release:${ANP_HOME_DIR}/build:${ANP_HOME_DIR}/build/lib:$LD_LIBRARY_PATH
+    export LD_PRELOAD=${ANP_HOME_DIR}/build/librccl-net.so:${RCCL_HOME_DIR}/build/release/librccl.so.1.0
+fi
+
+# TODO(wenx): disable aiter rope fusion (use default fused rope)
+# export USE_ROCM_AITER_ROPE_BACKEND=0
 
 # -------------------- Launch Training --------------------
 DISTRIBUTED_ARGS=(
