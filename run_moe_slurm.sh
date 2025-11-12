@@ -41,7 +41,8 @@ export NNODES=8
 MBS=1
 TP=1
 ETP=1
-GBS=$(($NNODES * 8))
+GA=4
+GBS=$(($NNODES * $GA * 8))
 SEQ_LENGTH=4096
 PP=1
 EP=8
@@ -53,6 +54,8 @@ RECOMPUTE_ID_START=0
 BALANCE=True
 LEGACY_GG=True
 FP8=False # True for fp8, False for bf16
+PROFILE=True
+DISABLE_CPU_TRACE=True
 
 if [ $VPP -gt 1 ]; then
     export VPP_CONFIG="--num_virtual_stages_per_pipeline_rank $VPP"
@@ -62,12 +65,13 @@ if [ "$FP8" = "True" ]; then
     export FP8_CONFIG="--fp8 hybrid"
 fi
 
-CONFIG="MoE.NUM_EXPERTS-$NUM_EXPERTS-FP8-$FP8.nodes$NNODES.GBS$GBS.MBS$MBS.PP$PP.EP$EP.CP$CP.VPP$VPP.rc-$RECOMPUTE_LAYERS-LEGACY_GG-$LEGACY_GG"
+CONFIG="PrimusDocker.MoE.NUM_EXPERTS-$NUM_EXPERTS-FP8-$FP8.nodes$NNODES.GBS$GBS.MBS$MBS.PP$PP.EP$EP.CP$CP.VPP$VPP.rc-$RECOMPUTE_LAYERS-LEGACY_GG-$LEGACY_GG-profile$PROFILE-DisableCPUTrace$DISABLE_CPU_TRACE"
 echo "config: $CONFIG"
 
 ######################### Training Experiments #########################
 export PRIMUS_TEAM="date-$(date +%Y%m%d)"
-export PRIMUS_USER=user-john
+# export PRIMUS_USER=user-john
+export PRIMUS_USER=user-wenx
 export PRIMUS_EXP_NAME=$CONFIG
 
 LOG_DIR=./output/$PRIMUS_TEAM/$PRIMUS_USER/$PRIMUS_EXP_NAME/
@@ -98,13 +102,15 @@ bash ./examples/run_slurm_pretrain.sh --micro_batch_size $MBS \
                                       --recompute_num_layers $RECOMPUTE_LAYERS \
                                       --moe_use_legacy_grouped_gemm $LEGACY_GG \
                                       --use_turbo_grouped_mlp False \
+                                      --use_turbo_attention False \
                                       ${VPP_CONFIG} \
                                       ${FP8_CONFIG} \
-                                      --profile True \
-                                      --disable_profiler_activity_cpu False \
                                       --cross_entropy_fusion_impl te \
                                       --cross_entropy_loss_fusion True \
-                                      --use_pytorch_profiler True \
+                                      --profile ${PROFILE} \
+                                      --disable_profiler_activity_cpu ${DISABLE_CPU_TRACE} \
+                                      --use_pytorch_profiler ${PROFILE} \
                                       --profile_step_start 5 \
                                       --profile_step_end 6 \
+                                      --disable_wandb True \
                                       --train_iters 10 2>&1 | tee $LOG_FILE
